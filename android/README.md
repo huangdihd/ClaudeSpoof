@@ -97,6 +97,52 @@ AT&T=1187）；「自定义」预设返回 `-1`（unknown），与未收录运�
 （手机号）、`getImei` 等调用，因此本模块同样不触碰这些高敏感标识——
 双方信息对等，才是完整的伪装。
 
+## 新版设备风控信号（v1.7 起）
+
+依据用户提供的 `1.261209.19` / `1.261210.19` 静态审计报告，新增了
+`RiskSignalsHook`。仍然只 hook Android 标准 API，不依赖 Claude 混淆类名、
+加密 VM 的分发槽位或服务端接口。
+
+设置页“新版风控信号”提供：
+
+- **SIM 卡存在**：同步覆盖 `hasIccCard`、`getSimState`（按单卡槽位区分）、
+  `getActiveModemCount`（有卡时为 `1`，无卡时保留真机基带计数）、
+  `SubscriptionManager` 活跃订阅列表、`Configuration.mcc/mnc`、
+  `ServiceState` 与蜂窝 `NetworkRegistrationInfo` 状态。
+- **LTE / 5G NR**：同步覆盖蜂窝数据、语音与蜂窝（WWAN）`NetworkRegistrationInfo`
+  的网络类型；关闭“SIM 卡存在”时自动置灰并统一返回 `NETWORK_TYPE_UNKNOWN`。
+- **隐藏常见 VPN 接口**（默认关闭）：覆盖
+  `NetworkCapabilities.hasTransport(TRANSPORT_VPN)`、`getTransportTypes()`、
+  `NOT_VPN`、`getCapabilities()`、`LinkProperties.getInterfaceName()`，
+  并过滤常见 `tun` / `ppp` / `wg` / `ipsec` 接口名。不影响系统路由或 HTTP 代理。
+- **隐藏默认 HTTP 代理**（默认关闭，谨慎开启）：覆盖
+  `ConnectivityManager.getDefaultProxy`、`LinkProperties.getHttpProxy` 与
+  `ProxyInfo`。该项会屏蔽 Claude 进程内对系统 HTTP 代理的读取，**仅适用于 TUN
+  / 透明代理环境；若依赖系统 HTTP 代理联网请勿开启，否则可能导致 Claude 无法联网**。
+
+另外，`getSimSpecificCarrierId`、`SubscriptionInfo.getSpecificCarrierId(Name)`、
+`ServiceState` 的运营商名称/MCCMNC/双工模式/手动选网及漫游，以及蜂窝
+`NetworkRegistrationInfo` 的注册 PLMN 与漫游，会跟随已有运营商配置。
+VPN 接口隐藏不改变真实路由、DNS、出口 IP 或 Wi-Fi 状态；运营商配置也不会改变
+真实 SIM。需要与实际使用环境一致，否则不同信号之间仍可能矛盾。
+
+### 本次没有伪造的项目
+
+以下能力仍可能采集真实值，不能把它们算作已覆盖：
+
+| 信号 | 未直接伪造的原因 |
+| --- | --- |
+| `AppSetId`、Block Store `sync_3`、`ANDROID_ID` | 保留真实持久身份；没有自动随机化或重置真实系统值 |
+| KeyStore `sync_1` / `sync_2`、StrongBox 与 `KeyInfo.getSecurityLevel` | 私钥和证明由 TEE/安全芯片生成，替换 Java 证书或签名无法生成有效证明 |
+| GPU 离屏渲染、振动马达、摄像头、麦克风、传感器和编解码器 | 都是真实硬件配套特征，单独硬编码会与其他硬件字段冲突 |
+| `getTypeAllocationCode`、`getMmsUserAgent`、`Build.getRadioVersion` | 设备型号、基带与硬件证明必须一致，暂不套用另一机型资料 |
+| 安装来源与 APK 签名 | 不修改官方 APK，也不冒充 Google 的 APK 签名 |
+| `/proc/cpuinfo`、Root/QEMU 文件、调试器/测试环境探针 | 暂未针对采集脚本执行路径做动态拦截，不能声称已绕过动态 VM |
+| 设备密码复杂度、企业设备管理状态 | 保留真实状态，未模拟企业策略对象 |
+
+**这项更新不是报告全项伪装，更不是服务端风控绕过保证。**
+设备指纹、IP、账号和支付信息仍可独立参与判定。
+
 ## 构建
 
 1. Android Studio **Open** 打开仓库中的 `android` 目录，同步后 **Build → Build APK(s)**。
@@ -110,6 +156,8 @@ AT&T=1187）；「自定义」预设返回 `-1`（unknown），与未收录运�
    里的依赖改为 `compileOnly files('libs/XposedBridgeApi.jar')`。
 
 ## 版本历史
+
+- **v1.7.0**：补齐新版采集使用的 SIM、漫游、网络注册和运营商 API；新增可选 VPN/代理接口隐藏。硬件指纹、持久 ID 和证明链边界见上节。
 
 - **v1.6.0**：无锁不可变 `ConfigSnapshot` + 后台单线程异步刷新（消除 UI 线程阻塞与锁竞争）；修复 `XSharedPreferences` 无权限假成功导致 `ContentProvider` 回退失效；`ConfigProvider` 增加 `Binder.getCallingUid()` 白名单校验；新增 `Os.setenv("TZ", ...)` 覆盖 Native / WebView 时区；补全 `TimeZone.getDefaultRef()`、`ULocale.getDefault(Category)`、`System.getProperty`、双卡 `TelephonyManager` 重载、`SubscriptionInfo` 与 `Configuration.mcc`/`mnc`；国家码改为标准小写；不再原地篡改共享 `Configuration`；修复 `MainActivity` 时区校验、手动编辑重置 `carrierId` 与同步 `commit()` 落盘。
 - **v1.5.1**：新增 EE / Vodafone / O2 / Three 英国运营商预设。

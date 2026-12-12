@@ -50,7 +50,8 @@ public class ConfigProvider extends ContentProvider {
                 SpoofConfig.PREFS_NAME, Context.MODE_PRIVATE);
         MatrixCursor cursor = new MatrixCursor(new String[]{
                 "enabled", "timezone", "language",
-                "country", "carrier_name", "mccmnc", "carrier_id"});
+                "country", "carrier_name", "mccmnc", "carrier_id",
+                "sim_present", "network_type", "hide_vpn", "hide_proxy"});
         cursor.addRow(new Object[]{
                 sp.getBoolean(SpoofConfig.KEY_ENABLED, SpoofConfig.ENABLED) ? 1 : 0,
                 sp.getString(SpoofConfig.KEY_TIMEZONE, SpoofConfig.TIMEZONE_ID),
@@ -58,7 +59,11 @@ public class ConfigProvider extends ContentProvider {
                 sp.getString(SpoofConfig.KEY_COUNTRY, SpoofConfig.COUNTRY),
                 sp.getString(SpoofConfig.KEY_CARRIER_NAME, SpoofConfig.CARRIER_NAME),
                 sp.getString(SpoofConfig.KEY_MCCMNC, SpoofConfig.MCCMNC),
-                sp.getInt(SpoofConfig.KEY_CARRIER_ID, SpoofConfig.CARRIER_ID)});
+                sp.getInt(SpoofConfig.KEY_CARRIER_ID, SpoofConfig.CARRIER_ID),
+                sp.getBoolean(SpoofConfig.KEY_SIM_PRESENT, SpoofConfig.SIM_PRESENT) ? 1 : 0,
+                sp.getInt(SpoofConfig.KEY_NETWORK_TYPE, SpoofConfig.NETWORK_TYPE),
+                sp.getBoolean(SpoofConfig.KEY_HIDE_VPN, SpoofConfig.HIDE_VPN) ? 1 : 0,
+                sp.getBoolean(SpoofConfig.KEY_HIDE_PROXY, SpoofConfig.HIDE_PROXY) ? 1 : 0});
         return cursor;
     }
 

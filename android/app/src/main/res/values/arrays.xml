@@ -17,4 +17,8 @@
         <item>O2（英国）</item>
         <item>Three（英国）</item>
     </string-array>
+    <string-array name="network_types">
+        <item>LTE</item>
+        <item>5G NR</item>
+    </string-array>
 </resources>

@@ -28,7 +28,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="让 Claude 读取到自定义的时区与语言，界面可改配置（基于 1.261104.19 逆向）" />
+            android:value="自定义 Claude 的时区、语言、运营商与可选网络信号；界面可改配置" />
         <meta-data
             android:name="xposedminversion"
             android:value="93" />

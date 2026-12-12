@@ -3,10 +3,12 @@ package com.arin.claudespoof;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
+import android.telephony.TelephonyManager;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
 import android.widget.AdapterView;
+import android.widget.CompoundButton;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -47,6 +49,11 @@ public class MainActivity extends AppCompatActivity {
     private TextInputLayout tzLayout;
     private TextInputLayout langLayout;
     private MaterialAutoCompleteTextView presetDropdown;
+    private MaterialSwitch simSwitch;
+    private MaterialSwitch networkSwitch;
+    private MaterialSwitch proxySwitch;
+    private TextInputLayout networkTypeLayout;
+    private MaterialAutoCompleteTextView networkTypeDropdown;
     private TextInputEditText countryInput;
     private TextInputEditText carrierInput;
     private TextInputEditText mccmncInput;
@@ -79,6 +86,11 @@ public class MainActivity extends AppCompatActivity {
         tzLayout = findViewById(R.id.tz_layout);
         langLayout = findViewById(R.id.lang_layout);
         presetDropdown = findViewById(R.id.preset_dropdown);
+        simSwitch = findViewById(R.id.sim_switch);
+        networkSwitch = findViewById(R.id.network_switch);
+        proxySwitch = findViewById(R.id.proxy_switch);
+        networkTypeLayout = findViewById(R.id.network_type_layout);
+        networkTypeDropdown = findViewById(R.id.network_type_dropdown);
         countryInput = findViewById(R.id.country_input);
         carrierInput = findViewById(R.id.carrier_input);
         mccmncInput = findViewById(R.id.mccmnc_input);
@@ -91,7 +103,20 @@ public class MainActivity extends AppCompatActivity {
         pendingCarrierId = prefs.getInt(SpoofConfig.KEY_CARRIER_ID, SpoofConfig.CARRIER_ID);
 
         applyingPreset = true;
+        boolean savedSimPresent = prefs.getBoolean(SpoofConfig.KEY_SIM_PRESENT, SpoofConfig.SIM_PRESENT);
         enableSwitch.setChecked(prefs.getBoolean(SpoofConfig.KEY_ENABLED, SpoofConfig.ENABLED));
+        simSwitch.setChecked(savedSimPresent);
+        networkSwitch.setChecked(prefs.getBoolean(SpoofConfig.KEY_HIDE_VPN, SpoofConfig.HIDE_VPN));
+        proxySwitch.setChecked(prefs.getBoolean(SpoofConfig.KEY_HIDE_PROXY, SpoofConfig.HIDE_PROXY));
+        int savedNetworkType = prefs.getInt(SpoofConfig.KEY_NETWORK_TYPE, SpoofConfig.NETWORK_TYPE);
+        if (Build.VERSION.SDK_INT < 29) {
+            networkTypeDropdown.setSimpleItems(new String[]{"LTE"});
+            networkTypeDropdown.setText("LTE", false);
+        } else {
+            networkTypeDropdown.setText(savedNetworkType == TelephonyManager.NETWORK_TYPE_NR
+                    ? "5G NR" : "LTE", false);
+        }
+        updateSimDependentViews(savedSimPresent);
         tzInput.setText(prefs.getString(SpoofConfig.KEY_TIMEZONE, SpoofConfig.TIMEZONE_ID));
         langInput.setText(prefs.getString(SpoofConfig.KEY_LANGUAGE, SpoofConfig.LANGUAGE_TAG));
         countryInput.setText(savedCountry);
@@ -140,6 +165,13 @@ public class MainActivity extends AppCompatActivity {
                 } else {
                     pendingCarrierId = -1;
                 }
+            }
+        });
+
+        simSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                updateSimDependentViews(isChecked);
             }
         });
 
@@ -208,6 +240,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
+        String selectedNetworkType = networkTypeDropdown.getText() == null
+                ? "" : networkTypeDropdown.getText().toString();
+
         // 使用同步 commit() 确保落盘完成后再返回，避免 apply() 异步重命名竞态
         boolean ok = prefs.edit()
                 .putBoolean(SpoofConfig.KEY_ENABLED, enableSwitch.isChecked())
@@ -217,6 +252,13 @@ public class MainActivity extends AppCompatActivity {
                 .putString(SpoofConfig.KEY_CARRIER_NAME, carrier)
                 .putString(SpoofConfig.KEY_MCCMNC, mccmnc)
                 .putInt(SpoofConfig.KEY_CARRIER_ID, pendingCarrierId)
+                .putBoolean(SpoofConfig.KEY_SIM_PRESENT, simSwitch.isChecked())
+                .putBoolean(SpoofConfig.KEY_HIDE_VPN, networkSwitch.isChecked())
+                .putBoolean(SpoofConfig.KEY_HIDE_PROXY, proxySwitch.isChecked())
+                .putInt(SpoofConfig.KEY_NETWORK_TYPE,
+                        Build.VERSION.SDK_INT >= 29 && "5G NR".equals(selectedNetworkType)
+                                ? TelephonyManager.NETWORK_TYPE_NR
+                                : TelephonyManager.NETWORK_TYPE_LTE)
                 .commit();
 
         if (!worldReadableActive) {
@@ -232,6 +274,11 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         toast(ok ? "已保存，约 5 秒内生效（未生效则强杀 Claude 重开）" : "保存失败，请重试");
+    }
+
+    private void updateSimDependentViews(boolean simPresent) {
+        networkTypeLayout.setEnabled(simPresent);
+        networkTypeDropdown.setEnabled(simPresent);
     }
 
     private void toast(String msg) {

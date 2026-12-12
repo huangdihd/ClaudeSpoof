@@ -5,6 +5,9 @@ package com.arin.claudespoof;
  * 运行时配置在模块 App 界面里修改，经 SharedPreferences 传递给 Claude 进程，
  * 这里的值仅作为首次启动 / 读取失败时的兜底默认。
  */
+
+import android.telephony.TelephonyManager;
+
 public final class SpoofConfig {
 
     /** 目标包名，不要改 */
@@ -35,6 +38,16 @@ public final class SpoofConfig {
     public static final String CARRIER_NAME = "Verizon Wireless";
     public static final String MCCMNC = "311480";
     public static final int CARRIER_ID = 1839;
+
+    /** 附加设备信号：不改变真实 SIM 或网络，仅影响 Claude 进程读取结果 */
+    public static final String KEY_SIM_PRESENT = "sim_present";
+    public static final String KEY_NETWORK_TYPE = "network_type";
+    public static final String KEY_HIDE_VPN = "hide_vpn";
+    public static final String KEY_HIDE_PROXY = "hide_proxy";
+    public static final boolean SIM_PRESENT = true;
+    public static final int NETWORK_TYPE = TelephonyManager.NETWORK_TYPE_LTE;
+    public static final boolean HIDE_VPN = false;
+    public static final boolean HIDE_PROXY = false;
 
     private SpoofConfig() {
     }

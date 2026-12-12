@@ -92,10 +92,11 @@ public class MainHook implements IXposedHookLoadPackage {
         hookSystemGetProperty();
         hookTelephonyManager();
         hookSubscriptionInfo();
+        new RiskSignalsHook(this).hookAll();
     }
 
     /** 热路径完全无锁：直接返回当前不可变快照，到期后异步触发后台刷新 */
-    private ConfigSnapshot getConfig() {
+    ConfigSnapshot getConfig() {
         long now = SystemClock.elapsedRealtime();
         if (now - lastReloadElapsed >= RELOAD_INTERVAL_MS
                 && refreshing.compareAndSet(false, true)) {
@@ -146,7 +147,8 @@ public class MainHook implements IXposedHookLoadPackage {
 
         Boolean en = null;
         String tz = null, lang = null, country = null, carrier = null, mcc = null, source = null;
-        Integer cid = null;
+        Integer cid = null, networkType = null;
+        Boolean simPresent = null, hideVpn = null, hideProxy = null;
 
         // 通道一：XSharedPreferences（校验文件真正可读且含有效键，避免无权限时假成功）
         try {
@@ -164,6 +166,10 @@ public class MainHook implements IXposedHookLoadPackage {
                     carrier = prefs.getString(SpoofConfig.KEY_CARRIER_NAME, SpoofConfig.CARRIER_NAME);
                     mcc = prefs.getString(SpoofConfig.KEY_MCCMNC, SpoofConfig.MCCMNC);
                     cid = prefs.getInt(SpoofConfig.KEY_CARRIER_ID, SpoofConfig.CARRIER_ID);
+                    simPresent = prefs.getBoolean(SpoofConfig.KEY_SIM_PRESENT, SpoofConfig.SIM_PRESENT);
+                    networkType = prefs.getInt(SpoofConfig.KEY_NETWORK_TYPE, SpoofConfig.NETWORK_TYPE);
+                    hideVpn = prefs.getBoolean(SpoofConfig.KEY_HIDE_VPN, SpoofConfig.HIDE_VPN);
+                    hideProxy = prefs.getBoolean(SpoofConfig.KEY_HIDE_PROXY, SpoofConfig.HIDE_PROXY);
                     source = "xsp";
                 }
             }
@@ -181,6 +187,7 @@ public class MainHook implements IXposedHookLoadPackage {
                 if (appContext != null) {
                     c = appContext.getContentResolver().query(CONFIG_URI, null, null, null, null);
                     if (c != null && c.moveToFirst()) {
+                        int cols = c.getColumnCount();
                         en = c.getInt(0) == 1;
                         tz = c.getString(1);
                         lang = c.getString(2);
@@ -188,6 +195,10 @@ public class MainHook implements IXposedHookLoadPackage {
                         carrier = c.getString(4);
                         mcc = c.getString(5);
                         cid = c.getInt(6);
+                        if (cols > 7) simPresent = c.getInt(7) == 1;
+                        if (cols > 8) networkType = c.getInt(8);
+                        if (cols > 9) hideVpn = c.getInt(9) == 1;
+                        if (cols > 10) hideProxy = c.getInt(10) == 1;
                         source = "provider";
                     }
                 }
@@ -210,6 +221,10 @@ public class MainHook implements IXposedHookLoadPackage {
                 en != null ? en : SpoofConfig.ENABLED,
                 tz, lang, country, carrier, mcc,
                 cid != null ? cid : SpoofConfig.CARRIER_ID,
+                simPresent != null ? simPresent : SpoofConfig.SIM_PRESENT,
+                networkType != null ? networkType : SpoofConfig.NETWORK_TYPE,
+                hideVpn != null ? hideVpn : SpoofConfig.HIDE_VPN,
+                hideProxy != null ? hideProxy : SpoofConfig.HIDE_PROXY,
                 source
         );
         current = next;
@@ -223,7 +238,11 @@ public class MainHook implements IXposedHookLoadPackage {
                         + " country=" + next.countryLower
                         + " carrier=" + next.carrierName
                         + " mccmnc=" + next.mccMnc
-                        + " carrierId=" + next.carrierId);
+                        + " carrierId=" + next.carrierId
+                        + " simPresent=" + next.simPresent
+                        + " networkType=" + next.networkType
+                        + " hideVpn=" + next.hideVpn
+                        + " hideProxy=" + next.hideProxy);
     }
 
     private void logOnce(String signature, String msg) {
@@ -422,8 +441,13 @@ public class MainHook implements IXposedHookLoadPackage {
             XposedHelpers.setObjectField(c, "locale", snap.locale);
         } catch (Throwable ignored) {
         }
-        if (snap.mcc > 0) c.mcc = snap.mcc;
-        if (snap.mnc > 0) c.mnc = snap.mnc;
+        if (snap.simPresent) {
+            if (snap.mcc > 0) c.mcc = snap.mcc;
+            if (snap.mnc > 0) c.mnc = snap.mnc;
+        } else {
+            c.mcc = 0;
+            c.mnc = 0;
+        }
     }
 
     private void hookIcu() {
@@ -462,23 +486,26 @@ public class MainHook implements IXposedHookLoadPackage {
                 XC_MethodHook isoHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
                         ConfigSnapshot snap = getConfig();
                         // Android 标准 API 返回小写 ISO-3166 alpha-2 国家码（如 "us", "gb"）
-                        if (snap.enabled) param.setResult(snap.countryLower);
+                        if (snap.enabled) param.setResult(snap.simPresent ? snap.countryLower : "");
                     }
                 };
                 XC_MethodHook operatorHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
                         ConfigSnapshot snap = getConfig();
-                        if (snap.enabled) param.setResult(snap.mccMnc);
+                        if (snap.enabled) param.setResult(snap.simPresent ? snap.mccMnc : "");
                     }
                 };
                 XC_MethodHook carrierNameHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
                         ConfigSnapshot snap = getConfig();
-                        if (snap.enabled) param.setResult(snap.carrierName);
+                        if (snap.enabled) param.setResult(snap.simPresent ? snap.carrierName : "");
                     }
                 };
                 // 使用 hookAllMethods 同时覆盖 0 参和双卡 int slotIndex/subId 重载
@@ -492,8 +519,12 @@ public class MainHook implements IXposedHookLoadPackage {
                     XposedBridge.hookAllMethods(TelephonyManager.class, "getSimCarrierId", new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.hasThrowable()) return;
                             ConfigSnapshot snap = getConfig();
-                            if (snap.enabled) param.setResult(snap.carrierId);
+                            if (snap.enabled) {
+                                param.setResult(snap.simPresent
+                                        ? snap.carrierId : TelephonyManager.UNKNOWN_CARRIER_ID);
+                            }
                         }
                     });
                     XposedBridge.hookAllMethods(TelephonyManager.class, "getSimCarrierIdName", carrierNameHook);
@@ -509,15 +540,17 @@ public class MainHook implements IXposedHookLoadPackage {
                 XposedBridge.hookAllMethods(SubscriptionInfo.class, "getCountryIso", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
                         ConfigSnapshot snap = getConfig();
-                        if (snap.enabled) param.setResult(snap.countryLower);
+                        if (snap.enabled) param.setResult(snap.simPresent ? snap.countryLower : "");
                     }
                 });
                 XC_MethodHook nameHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
                         ConfigSnapshot snap = getConfig();
-                        if (snap.enabled) param.setResult(snap.carrierName);
+                        if (snap.enabled) param.setResult(snap.simPresent ? snap.carrierName : "");
                     }
                 };
                 XposedBridge.hookAllMethods(SubscriptionInfo.class, "getCarrierName", nameHook);
@@ -525,37 +558,65 @@ public class MainHook implements IXposedHookLoadPackage {
                 XposedBridge.hookAllMethods(SubscriptionInfo.class, "getMcc", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
                         ConfigSnapshot snap = getConfig();
-                        if (snap.enabled && snap.mcc > 0) param.setResult(snap.mcc);
+                        if (!snap.enabled) return;
+                        if (!snap.simPresent) {
+                            param.setResult(0);
+                        } else if (snap.mcc > 0) {
+                            param.setResult(snap.mcc);
+                        }
                     }
                 });
                 XposedBridge.hookAllMethods(SubscriptionInfo.class, "getMnc", new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
+                        if (param.hasThrowable()) return;
                         ConfigSnapshot snap = getConfig();
-                        if (snap.enabled && snap.mnc > 0) param.setResult(snap.mnc);
+                        if (!snap.enabled) return;
+                        if (!snap.simPresent) {
+                            param.setResult(0);
+                        } else if (snap.mnc > 0) {
+                            param.setResult(snap.mnc);
+                        }
                     }
                 });
                 if (Build.VERSION.SDK_INT >= 29) {
                     XposedBridge.hookAllMethods(SubscriptionInfo.class, "getMccString", new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.hasThrowable()) return;
                             ConfigSnapshot snap = getConfig();
-                            if (snap.enabled && !snap.mccStr.isEmpty()) param.setResult(snap.mccStr);
+                            if (!snap.enabled) return;
+                            if (!snap.simPresent) {
+                                param.setResult(null);
+                            } else if (!snap.mccStr.isEmpty()) {
+                                param.setResult(snap.mccStr);
+                            }
                         }
                     });
                     XposedBridge.hookAllMethods(SubscriptionInfo.class, "getMncString", new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.hasThrowable()) return;
                             ConfigSnapshot snap = getConfig();
-                            if (snap.enabled && !snap.mncStr.isEmpty()) param.setResult(snap.mncStr);
+                            if (!snap.enabled) return;
+                            if (!snap.simPresent) {
+                                param.setResult(null);
+                            } else if (!snap.mncStr.isEmpty()) {
+                                param.setResult(snap.mncStr);
+                            }
                         }
                     });
                     XposedBridge.hookAllMethods(SubscriptionInfo.class, "getCarrierId", new XC_MethodHook() {
                         @Override
                         protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.hasThrowable()) return;
                             ConfigSnapshot snap = getConfig();
-                            if (snap.enabled) param.setResult(snap.carrierId);
+                            if (snap.enabled) {
+                                param.setResult(snap.simPresent
+                                        ? snap.carrierId : TelephonyManager.UNKNOWN_CARRIER_ID);
+                            }
                         }
                     });
                 }
@@ -616,7 +677,7 @@ public class MainHook implements IXposedHookLoadPackage {
         }
     }
 
-    private void safe(String what, Runnable r) {
+    void safe(String what, Runnable r) {
         try {
             r.run();
         } catch (Throwable t) {

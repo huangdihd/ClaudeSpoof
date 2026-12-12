@@ -11,6 +11,10 @@
 .cxx
 keystore.properties
 ../keystore/
+android/keystore/
+*.jks
+*.keystore
 node_modules/
 *.log
 *.pdb
+.programmer/
